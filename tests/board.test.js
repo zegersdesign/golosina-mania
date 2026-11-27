@@ -192,3 +192,53 @@ test('fallSources: varias eliminaciones en la misma columna', () => {
 test('fallSources: sin eliminaciones no hay movimientos', () => {
   assert.deepEqual(fallSources([[1], [2]], []), []);
 });
+
+// ---- Rayados (especiales tipo Candy Crush) ----
+import {
+  STRIPED_H, STRIPED_V, isStriped, stripeDir, baseType, activationCells,
+} from '../js/board.js';
+
+test('un valor rayado NO cuenta como match normal', () => {
+  const board = [[STRIPED_H, STRIPED_H, STRIPED_H], [1, 2, 3], [4, 5, 6]];
+  assert.equal(findMatches(board).size, 0);
+});
+
+test('isStriped, stripeDir y baseType decodifican el valor', () => {
+  assert.equal(isStriped(STRIPED_H + 2), true);
+  assert.equal(isStriped(3), false);
+  assert.equal(stripeDir(STRIPED_H + 2), 'h');
+  assert.equal(stripeDir(STRIPED_V + 4), 'v');
+  assert.equal(stripeDir(3), null);
+  assert.equal(baseType(STRIPED_V + 4), 4);
+  assert.equal(baseType(4), 4);
+});
+
+test('un intercambio que activa un rayado siempre es válido', () => {
+  const board = [[STRIPED_H + 0, 1], [2, 3]];
+  assert.equal(isValidSwap(board, { r: 0, c: 0 }, { r: 0, c: 1 }), true);
+});
+
+test('activationCells limpia toda la fila de un rayado horizontal', () => {
+  const board = [[1, 2, 3], [STRIPED_H + 0, 4, 5], [2, 3, 1]];
+  const keys = activationCells(board, { r: 1, c: 0 }, { r: 1, c: 1 });
+  assert.deepEqual([...keys].sort(), ['1,0', '1,1', '1,2']);
+});
+
+test('activationCells encadena otro rayado que esté dentro de la línea', () => {
+  const board = [[STRIPED_H + 0, 4, STRIPED_V + 1], [1, 2, 6], [2, 3, 1]];
+  const keys = activationCells(board, { r: 0, c: 0 }, { r: 0, c: 1 });
+  // Fila 0 completa + columna 2 (por el rayado vertical de (0,2)).
+  assert.deepEqual([...keys].sort(), ['0,0', '0,1', '0,2', '1,2', '2,2']);
+});
+
+test('resolveBoard crea un rayado con 4 en línea, en la celda del intercambio', () => {
+  const board = [
+    [1, 2, 3, 4, 5],
+    [0, 0, 0, 0, 2],
+    [3, 4, 5, 1, 2],
+  ];
+  const { steps } = resolveBoard(board, { rng: createRng(5), types: 6, spawn: { r: 1, c: 3 } });
+  assert.deepEqual(steps[0].spawned, [{ r: 1, c: 3, value: STRIPED_H + 0 }]);
+  assert.equal(steps[0].cleared.length, 3);
+  assert.ok(!steps[0].cleared.some((p) => p.r === 1 && p.c === 3));
+});

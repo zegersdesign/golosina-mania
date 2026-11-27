@@ -3,17 +3,37 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Golosina Mania: juego match-3 tipo Candy Crush. Une 3 o más dulces, provoca cascadas y completa los niveles.">
+  <meta name="description" content="Golosina Mania: juego match-3 tipo Candy Crush. Une dulces, crea rayados y completa los niveles.">
   <title>Golosina Mania · PATO</title>
-  <!-- Favicon en SVG embebido: sin archivos extra -->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23ff4d6d'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='44' fill='%23ff3d62'/></svg>">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
+  <!-- Dulces en SVG: gradientes y formas reutilizables (<use> los dibuja en cada celda) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="g0" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ff9aa9"/><stop offset=".45" stop-color="#ff3d62"/><stop offset="1" stop-color="#a50f2e"/></radialGradient>
+      <radialGradient id="g1" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffd08a"/><stop offset=".45" stop-color="#ff9400"/><stop offset="1" stop-color="#b55200"/></radialGradient>
+      <radialGradient id="g2" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff4a8"/><stop offset=".45" stop-color="#ffd21f"/><stop offset="1" stop-color="#b98700"/></radialGradient>
+      <radialGradient id="g3" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#b9ffd6"/><stop offset=".45" stop-color="#32d67a"/><stop offset="1" stop-color="#0d7a45"/></radialGradient>
+      <radialGradient id="g4" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#b8efff"/><stop offset=".45" stop-color="#35b6ff"/><stop offset="1" stop-color="#0d56a8"/></radialGradient>
+      <radialGradient id="g5" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ecd4ff"/><stop offset=".45" stop-color="#b06bff"/><stop offset="1" stop-color="#5a1fb8"/></radialGradient>
+    </defs>
+    <symbol id="c0" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="url(#g0)"/><ellipse cx="34" cy="30" rx="11" ry="7" fill="#fff" opacity=".6" transform="rotate(-25 34 30)"/></symbol>
+    <symbol id="c1" viewBox="0 0 100 100"><rect x="8" y="8" width="84" height="84" rx="26" fill="url(#g1)"/><ellipse cx="32" cy="30" rx="11" ry="7" fill="#fff" opacity=".6" transform="rotate(-25 32 30)"/></symbol>
+    <symbol id="c2" viewBox="0 0 100 100"><polygon points="50,4 62,34 94,36 69,56 77,87 50,70 23,87 31,56 6,36 38,34" fill="url(#g2)" stroke="url(#g2)" stroke-width="8" stroke-linejoin="round"/><ellipse cx="46" cy="36" rx="7" ry="4" fill="#fff" opacity=".6"/></symbol>
+    <symbol id="c3" viewBox="0 0 100 100"><path d="M50 6C70 34 88 46 88 62A38 38 0 0 1 12 62C12 46 30 34 50 6Z" fill="url(#g3)"/><ellipse cx="34" cy="56" rx="6" ry="10" fill="#fff" opacity=".55" transform="rotate(20 34 56)"/></symbol>
+    <symbol id="c4" viewBox="0 0 100 100"><path d="M50 10L90 50L50 90L10 50Z" fill="url(#g4)" stroke="url(#g4)" stroke-width="12" stroke-linejoin="round"/><ellipse cx="38" cy="36" rx="8" ry="5" fill="#fff" opacity=".6" transform="rotate(-45 38 36)"/></symbol>
+    <symbol id="c5" viewBox="0 0 100 100"><path d="M50 88C20 66 6 50 6 32C6 16 18 6 32 6C42 6 48 12 50 18C52 12 58 6 68 6C82 6 94 16 94 32C94 50 80 66 50 88Z" fill="url(#g5)"/><ellipse cx="30" cy="28" rx="8" ry="5" fill="#fff" opacity=".6" transform="rotate(-30 30 28)"/></symbol>
+  </svg>
+
   <main class="app">
     <header class="topbar">
       <h1 class="logo">Golosina<span>Mania</span></h1>
-      <p class="level">Nivel <strong id="level">1</strong></p>
+      <div class="top-right">
+        <p class="level">Nivel <strong id="level">1</strong></p>
+        <button id="sound" class="icon-btn" type="button" aria-pressed="true" aria-label="Activar o desactivar sonido">🔊</button>
+      </div>
     </header>
 
     <section class="hud" aria-live="polite">
@@ -23,9 +43,13 @@
       <div class="stat"><span>Mejor</span><strong id="best">0</strong></div>
     </section>
 
-    <!-- Las celdas se crean desde js/game.js -->
+    <div class="progress" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
+
     <div class="board-wrap">
-      <div id="board" class="board" aria-label="Tablero de dulces"></div>
+      <div id="board" class="board" aria-label="Tablero de dulces">
+        <div id="fx" class="fx" aria-hidden="true"></div>
+      </div>
+      <div id="banner" class="banner" aria-hidden="true"></div>
       <div id="toast" class="toast" role="status"></div>
 
       <div id="overlay" class="overlay" hidden>
@@ -39,7 +63,7 @@
 
     <footer class="actions">
       <button id="restart" class="btn" type="button">Reiniciar nivel</button>
-      <p class="hint">Arrastra un dulce hacia un vecino o toca dos dulces contiguos.</p>
+      <p class="hint">Arrastra un dulce hacia un vecino o toca dos. ¡Haz 4 en línea para crear un rayado!</p>
     </footer>
   </main>
 

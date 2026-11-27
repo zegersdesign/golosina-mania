@@ -1,22 +1,22 @@
 /* =============================================================================
-   styles.css — Diseño minimalista con colores vivos (estilo "Pulso" del design
-   system de PATO: fondo limpio, acentos saturados, mucho aire).
-   Mobile-first: se adapta al ancho del teléfono y crece en escritorio.
+   styles.css — Estética tipo Candy Crush: fondo morado vibrante, tablero con
+   "huecos", dulces brillantes y animaciones (pop, partículas, mensajes de combo).
+   Las animaciones de desplazamiento usan transform, que el navegador acelera por GPU.
    ============================================================================= */
 
-/* Variables globales: cambiarlas aquí re-tematiza todo el juego. */
 :root {
-  --bg: #1b1032;
-  --panel: #2a1a4a;
-  --text: #fdf7ff;
-  --muted: #b9a7d6;
-  --accent: #ff4d6d;
-  --cell-size-gap: 6px;
-  --radius: 16px;
+  --ink: #fff;
+  --muted: #d9ccff;
+  --panel: rgba(255, 255, 255, .12);
+  --board: #2a1d7a;
+  --board-edge: #140a4a;
+  --accent: #ff3d8b;
+  --gold: #ffd23f;
+  --gap: 6px;
   --ease: cubic-bezier(.2, .8, .2, 1);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  color: var(--text);
-  background: radial-gradient(1200px 800px at 50% -10%, #3b1f6b 0%, var(--bg) 60%);
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: radial-gradient(900px 700px at 50% -10%, #9b6bff 0%, #4a2ab8 45%, #1b0d5c 100%) fixed;
 }
 
 * { box-sizing: border-box; }
@@ -26,120 +26,206 @@ body {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: 14px;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .app {
   width: min(94vw, 480px);
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 /* ---------- Cabecera ---------- */
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
+.topbar { display: flex; align-items: center; justify-content: space-between; }
 
 .logo {
   margin: 0;
-  font-size: clamp(1.6rem, 5vw, 2.2rem);
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.7rem, 6vw, 2.4rem);
+  font-weight: 900;
+  letter-spacing: -.02em;
+  text-shadow: 0 3px 0 #3b1b9c, 0 7px 14px rgba(0, 0, 0, .35);
 }
 .logo span { color: var(--accent); }
 
-.level { margin: 0; color: var(--muted); }
+.top-right { display: flex; align-items: center; gap: 10px; }
+.level { margin: 0; color: var(--muted); font-weight: 700; }
+
+.icon-btn {
+  width: 40px; height: 40px;
+  border: 0; border-radius: 50%;
+  background: var(--panel);
+  font-size: 1.1rem;
+  cursor: pointer;
+  transition: transform .1s var(--ease);
+}
+.icon-btn:hover { transform: scale(1.08); }
+.icon-btn[aria-pressed="false"] { opacity: .55; }
 
 /* ---------- Marcador ---------- */
-.hud {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
+.hud { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 
 .stat {
   background: var(--panel);
-  border-radius: var(--radius);
-  padding: 8px 6px;
+  border-radius: 14px;
+  padding: 7px 4px;
   text-align: center;
   display: grid;
-  gap: 2px;
+  gap: 1px;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .18);
 }
-.stat span { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.stat strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.stat span { font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+.stat strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+
+/* Barra de progreso hacia la meta */
+.progress {
+  height: 12px;
+  background: rgba(0, 0, 0, .3);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ffd23f, #ff9400);
+  transition: width .35s var(--ease);
+}
 
 /* ---------- Tablero ---------- */
 .board-wrap { position: relative; }
 
 .board {
+  position: relative;          /* referencia para las partículas y los puntajes */
   display: grid;
   grid-template-columns: repeat(var(--cols), 1fr);
-  gap: var(--cell-size-gap);
-  padding: var(--cell-size-gap);
-  background: var(--panel);
-  border-radius: 20px;
-  overflow: hidden;            /* los dulces nuevos entran desde arriba: se recortan dentro del tablero */
-  touch-action: none;          /* evita que el navegador haga scroll mientras arrastras */
-  user-select: none;
-  -webkit-user-select: none;
+  gap: var(--gap);
+  padding: 8px;
+  background: linear-gradient(#34248f, var(--board));
+  border-radius: 22px;
+  box-shadow: 0 9px 0 var(--board-edge), 0 14px 26px rgba(0, 0, 0, .35);
+  overflow: hidden;            /* los dulces nuevos entran desde arriba y se recortan */
+  touch-action: none;          /* evita el scroll mientras se arrastra */
 }
 
+/* Cada celda es un "hueco" del tablero */
 .cell {
+  position: relative;
   aspect-ratio: 1 / 1;
   border-radius: 14px;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .13) 0 46%, rgba(0, 0, 0, .16) 47%);
   cursor: pointer;
   transition: transform .12s var(--ease), filter .12s;
 }
+.cell:hover { filter: brightness(1.1); }
 
-.cell:hover { filter: brightness(1.08); }
+/* Dulce: SVG a pantalla completa de la celda. Solo se ve si la celda tiene dulce. */
+.gem {
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+  filter: drop-shadow(0 4px 3px rgba(0, 0, 0, .35));
+  pointer-events: none;
+}
+.cell:not(.candy) .gem { display: none; }
 
-/* Dulce: forma de gelatina con brillo y sombra interior. */
-.candy {
-  --c: #fff;
-  background:
-    radial-gradient(circle at 30% 28%, rgba(255,255,255,.85) 0 7%, transparent 9%),
-    radial-gradient(circle at 50% 35%, var(--c) 0%, color-mix(in srgb, var(--c) 70%, #000) 100%);
-  box-shadow: inset 0 -4px 0 rgba(0,0,0,.18), 0 4px 10px rgba(0,0,0,.35);
+/* Celda seleccionada con un toque: brillo y el dulce se agranda */
+.cell.selected { background: radial-gradient(circle, rgba(255, 255, 255, .4), rgba(255, 255, 255, .08) 70%); }
+.cell.selected .gem { transform: scale(1.12); transition: transform .12s var(--ease); }
+
+/* ---------- Rayados ----------
+   Rayas blancas sobre el dulce. Horizontal = limpia la fila; vertical = limpia la columna. */
+.cell.striped-h::after,
+.cell.striped-v::after {
+  content: "";
+  position: absolute;
+  inset: 20%;
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow: 0 0 10px rgba(255, 255, 255, .9);
+}
+.cell.striped-h::after {
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .9) 0 4px, transparent 4px 11px);
+}
+.cell.striped-v::after {
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .9) 0 4px, transparent 4px 11px);
 }
 
-.candy-0 { --c: #ff4d6d; }  /* fresa */
-.candy-1 { --c: #ff9f1c; }  /* naranja */
-.candy-2 { --c: #ffd23f; }  /* limón */
-.candy-3 { --c: #3ddc84; }  /* menta */
-.candy-4 { --c: #4cc9f0; }  /* arándano */
-.candy-5 { --c: #b57bff; }  /* uva */
-
-.cell.selected {
-  transform: scale(.9);
-  box-shadow: 0 0 0 3px #fff inset;
-}
-
-/* Animaciones (las clases las añade game.js) */
-.cell.pop { animation: pop .22s var(--ease) forwards; }
-.cell.shake { animation: shake .3s linear; }
+/* ---------- Animaciones ---------- */
+.cell.pop .gem { animation: pop .22s ease-in forwards; }
 
 @keyframes pop {
-  to { transform: scale(0); opacity: 0; }
-}
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-5px); }
-  75% { transform: translateX(5px); }
+  60% { transform: scale(1.18) rotate(8deg); }
+  to  { transform: scale(0) rotate(40deg); opacity: 0; }
 }
 
-/* ---------- Mensajes flotantes ---------- */
+/* Capa de efectos encima de las celdas */
+.fx { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+
+/* Partículas que salen de una celda eliminada */
+.spark {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: spark .55s ease-out forwards;
+}
+@keyframes spark {
+  to { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.2); opacity: 0; }
+}
+
+/* Puntaje flotante "+60" */
+.pop-score {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 2px 0 #3b1b9c, 0 0 8px rgba(0, 0, 0, .4);
+  white-space: nowrap;
+  animation: rise .8s ease-out forwards;
+}
+@keyframes rise {
+  from { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+  to   { opacity: 0; transform: translate(-50%, -190%) scale(.9); }
+}
+
+/* Mensaje grande de combo: "¡Delicioso!", "¡Rayado!" */
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  opacity: 0;
+  font-size: clamp(2rem, 9vw, 3.2rem);
+  font-weight: 900;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 4px 0 #c2246e, 0 8px 18px rgba(0, 0, 0, .45);
+  pointer-events: none;
+}
+.banner.show { animation: banner .95s ease-out forwards; }
+@keyframes banner {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
+  15%  { opacity: 1; transform: translate(-50%, -50%) scale(1.18); }
+  28%  { transform: translate(-50%, -50%) scale(1); }
+  80%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -80%) scale(1); }
+}
+
+/* ---------- Mensajes y overlay ---------- */
 .toast {
   position: absolute;
   left: 50%;
-  top: 8px;
+  top: 6px;
   transform: translate(-50%, -12px);
   background: #fff;
-  color: #1b1032;
+  color: #2a1d7a;
   padding: 8px 14px;
   border-radius: 999px;
-  font-weight: 600;
+  font-weight: 700;
   font-size: .9rem;
   opacity: 0;
   pointer-events: none;
@@ -148,55 +234,51 @@ body {
 }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---------- Overlay de fin de nivel ---------- */
 .overlay {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(20, 8, 40, .7);
-  border-radius: 20px;
+  background: rgba(20, 8, 60, .65);
+  border-radius: 22px;
   backdrop-filter: blur(3px);
 }
 .overlay[hidden] { display: none; }
 
 .overlay-card {
-  background: var(--panel);
+  background: #3a2a9e;
   padding: 24px;
-  border-radius: var(--radius);
+  border-radius: 20px;
   text-align: center;
   display: grid;
   gap: 12px;
   width: min(88%, 320px);
+  box-shadow: 0 8px 0 #1b0d5c;
 }
-.overlay-card h2 { margin: 0; font-size: 1.4rem; }
+.overlay-card h2 { margin: 0; font-size: 1.5rem; }
 .overlay-card p { margin: 0; color: var(--muted); }
 
 /* ---------- Botones y pie ---------- */
-.actions {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-}
+.actions { display: grid; justify-items: center; gap: 8px; }
 
 .btn {
   font: inherit;
-  font-weight: 700;
-  color: var(--text);
-  background: #3a2a5e;
+  font-weight: 800;
+  color: #fff;
+  background: #5a43c4;
   border: 0;
   border-radius: 999px;
-  padding: 10px 20px;
+  padding: 10px 22px;
   cursor: pointer;
-  transition: transform .1s var(--ease);
+  box-shadow: 0 4px 0 #2c1d7a;
+  transition: transform .1s var(--ease), box-shadow .1s;
 }
 .btn:hover { transform: translateY(-1px); }
-.btn:active { transform: translateY(1px); }
-.btn-primary { background: var(--accent); }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #2c1d7a; }
+.btn-primary { background: var(--accent); box-shadow: 0 4px 0 #a81d59; }
 
 .hint { margin: 0; color: var(--muted); font-size: .85rem; text-align: center; }
 
-/* Respeto a usuarios que desactivan animaciones (accesibilidad). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
