@@ -211,3 +211,43 @@ export function reshuffle(board, rng, types) {
   // Salvaguarda: si tras 1000 intentos no hay solución (muy improbable), regenera el tablero.
   return createBoard({ rows, cols, types, rng });
 }
+
+/**
+ * Calcula de dónde viene cada celda FINAL después de eliminar `cleared`.
+ * Sirve para animar la caída: la UI pone cada dulce en su fila de origen y lo
+ * deja caer a su posición real.
+ *
+ * Lógica por columna:
+ *  - Los dulces que sobreviven ocupan las filas de abajo, en el mismo orden.
+ *  - Los nuevos ocupan las filas de arriba y "vienen" de filas negativas (fuera del tablero).
+ *
+ * @param {number[][]} prevBoard - tablero ANTES de eliminar
+ * @param {{r:number,c:number}[]} cleared - celdas eliminadas
+ * @returns {{r:number, c:number, from:number}[]} solo celdas que se mueven
+ */
+export function fallSources(prevBoard, cleared) {
+  const rows = prevBoard.length;
+  const cols = prevBoard[0].length;
+  const clearedKeys = new Set(cleared.map(({ r, c }) => key(r, c)));
+  const moves = [];
+
+  for (let c = 0; c < cols; c++) {
+    // Filas originales de los dulces que sobreviven, de arriba hacia abajo.
+    const survivors = [];
+    for (let r = 0; r < rows; r++) {
+      if (!clearedKeys.has(key(r, c))) survivors.push(r);
+    }
+    const newCount = rows - survivors.length; // cuántos dulces nuevos entran por arriba
+
+    // Sobrevivientes: ocupan las filas finales newCount..rows-1 en el mismo orden.
+    survivors.forEach((from, i) => {
+      const to = newCount + i;
+      if (to !== from) moves.push({ r: to, c, from });
+    });
+    // Nuevos: filas 0..newCount-1, vienen desde filas negativas (arriba del tablero).
+    for (let r = 0; r < newCount; r++) {
+      moves.push({ r, c, from: r - newCount });
+    }
+  }
+  return moves;
+}

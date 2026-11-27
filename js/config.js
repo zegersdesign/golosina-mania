@@ -14,6 +14,7 @@ export const ANIM = {
   swap: 160,    // intercambio visual de dos dulces
   pop: 220,     // desaparición de dulces eliminados
   shake: 300,   // rebote cuando el movimiento es inválido
+  fall: 260,    // caída de dulces hacia su nueva posición
   toast: 1800,  // tiempo de visibilidad de los mensajes flotantes
 };
 

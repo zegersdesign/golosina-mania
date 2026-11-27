@@ -161,3 +161,34 @@ test('hasPossibleMove es falso en un tablero sin jugadas', () => {
     Array.from({ length: 4 }, (_, c) => (c + r) % 3));
   assert.equal(hasPossibleMove(board), false);
 });
+
+// fallSources: para cada celda FINAL indica de qué fila venía (para animar la caída).
+// Una celda que viene de arriba del tablero tiene from negativo.
+import { fallSources } from '../js/board.js';
+
+test('fallSources: un dulce que sobrevive baja a la fila donde quedó', () => {
+  // Columna [a, b, c, d]; se elimina la fila 1 (b).
+  const prev = [[10], [11], [12], [13]];
+  const moves = fallSources(prev, [{ r: 1, c: 0 }]);
+  // a sube de 0 a 1 (cae 1 fila); c y d no se mueven; entra un dulce nuevo desde -1 hasta 0.
+  assert.deepEqual(moves, [
+    { r: 1, c: 0, from: 0 },
+    { r: 0, c: 0, from: -1 },
+  ]);
+});
+
+test('fallSources: varias eliminaciones en la misma columna', () => {
+  // Columna [a, b, c, d]; se eliminan filas 0 y 2 (a y c). Sobreviven b (fila 1) y d (fila 3).
+  const prev = [[10], [11], [12], [13]];
+  const moves = fallSources(prev, [{ r: 0, c: 0 }, { r: 2, c: 0 }]);
+  // b cae de 1 a 2; d se queda en 3; dos dulces nuevos entran desde -2 y -1.
+  assert.deepEqual(moves, [
+    { r: 2, c: 0, from: 1 },
+    { r: 0, c: 0, from: -2 },
+    { r: 1, c: 0, from: -1 },
+  ]);
+});
+
+test('fallSources: sin eliminaciones no hay movimientos', () => {
+  assert.deepEqual(fallSources([[1], [2]], []), []);
+});

@@ -1,25 +1,27 @@
 // =============================================================================
 // game.js — Controlador de la interfaz (DOM + eventos + animaciones).
-// Usa board.js para TODA la lógica de reglas. Aquí solo: input, pintar y esperar.
+// Toda la REGLA del juego vive en board.js. Aquí solo: entrada del usuario,
+// pintar el tablero y animar el movimiento de las piezas.
+//
+// Técnica de animación: en vez de repintar piezas "de golpe", calculamos el
+// desplazamiento de cada una (transform: translate) y dejamos que el navegador
+// lo anime con transition. Esto corre en la GPU y es muy fluido.
 // =============================================================================
 
 import {
   createRng, createBoard, isValidSwap, swapCells, resolveBoard,
-  hasPossibleMove, reshuffle, EMPTY,
+  hasPossibleMove, reshuffle, fallSources, EMPTY,
 } from './board.js';
 import {
   ROWS, COLS, POINTS_PER_CANDY, ANIM, DRAG_START_PX, STORAGE_KEYS, getLevel,
 } from './config.js';
 
-// ---------- Utilidades pequeñas ----------
+// ---------- Utilidades ----------
 
-/** Promesa que se resuelve tras ms milisegundos: permite escribir animaciones en secuencia con await. */
+/** Espera ms milisegundos. Permite escribir animaciones en secuencia con await. */
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Acceso seguro a localStorage: en modo privado o con almacenamiento bloqueado
- * puede lanzar excepciones. Devolvemos valores por defecto en lugar de romper el juego.
- */
+/** Acceso seguro a localStorage (modo privado o bloqueado no rompe el juego). */
 const storage = {
   get(key, fallback) {
     try {
@@ -33,24 +35,24 @@ const storage = {
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch {
-      /* Sin almacenamiento: el juego sigue funcionando, solo no guarda progreso. */
+      /* Sin almacenamiento: se juega igual, solo no se guarda el progreso. */
     }
   },
 };
 
 const inBounds = ({ r, c }) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
 
-// ---------- Estado del juego ----------
-// Fuente única de verdad. La UI se "pinta" a partir de este objeto.
+// ---------- Estado ----------
+// Fuente única de verdad: la pantalla se pinta a partir de este objeto.
 
 const state = {
   levelIndex: 0,
-  config: null,     // configuración del nivel actual (de getLevel)
-  board: null,      // matriz de dulces (ver board.js)
+  config: null,   // configuración del nivel actual
+  board: null,    // matriz de dulces (ver board.js)
   score: 0,
   movesLeft: 0,
-  selected: null,   // celda seleccionada con un toque: { r, c } o null
-  busy: false,      // true mientras hay animaciones: bloquea la entrada del usuario
+  selected: null, // celda seleccionada con un toque: {r, c} o null
+  busy: false,    // true mientras hay animaciones: bloquea la entrada
 };
 
 const rng = createRng(Date.now());
@@ -65,10 +67,10 @@ const overlayText = $('#overlay-text');
 const overlayBtn = $('#overlay-btn');
 const toastEl = $('#toast');
 
-/** Matriz de elementos DOM, para acceder a una celda en O(1) sin buscar en el árbol. */
+/** Matriz de elementos DOM: acceder a una celda es O(1), sin buscar en el árbol. */
 const cellEls = [];
 
-/** Crea una sola vez las 64 celdas del tablero. Después solo cambiamos sus clases. */
+/** Crea las 64 celdas una sola vez. Después solo cambiamos sus clases y estilos. */
 function buildGrid() {
   boardEl.style.setProperty('--cols', COLS);
   for (let r = 0; r < ROWS; r++) {
@@ -86,7 +88,10 @@ function buildGrid() {
   }
 }
 
-/** Pinta el tablero: cada celda recibe la clase de su tipo de dulce. */
+/**
+ * Pinta el tablero según la matriz. Solo cambia la CLASE (tipo de dulce).
+ * No toca el estilo inline (transform), así que las animaciones en curso no se rompen.
+ */
 function paint(board) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
@@ -97,16 +102,81 @@ function paint(board) {
   paintSelection();
 }
 
-/** Marca visualmente la celda seleccionada (si existe). */
 function paintSelection() {
   document.querySelectorAll('.cell.selected').forEach((el) => el.classList.remove('selected'));
   if (state.selected) cellEls[state.selected.r][state.selected.c].classList.add('selected');
 }
 
-/** Añade una clase de animación a varias celdas; paint() la limpia al repintar. */
+/** Añade una clase de animación (ej. 'pop') a varias celdas durante ms milisegundos. */
 function flash(cells, className, ms) {
   cells.forEach(({ r, c }) => cellEls[r][c].classList.add(className));
   return wait(ms);
+}
+
+// ---------- Motor de desplazamiento (transform) ----------
+
+/** Distancia en px entre columnas y entre filas, medida del DOM (incluye el gap del CSS). */
+const stepX = () => cellEls[0][1].offsetLeft - cellEls[0][0].offsetLeft;
+const stepY = () => cellEls[1][0].offsetTop - cellEls[0][0].offsetTop;
+
+/**
+ * Desplaza una celda (dx, dy) en píxeles.
+ * animate=false -> sigue al puntero al instante (sin transición).
+ * animate=true  -> se desplaza con transición corta.
+ */
+function setShift(el, dx, dy, animate, ms = ANIM.swap) {
+  el.style.transition = animate ? `transform ${ms}ms ease-out` : 'none';
+  el.style.zIndex = '2'; // la pieza en movimiento se dibuja por encima de sus vecinas
+  el.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+
+/**
+ * Quita el desplazamiento SIN que el navegador anime el regreso.
+ * Si la transición siguiera activa, la celda volvería "deslizándose" a su sitio.
+ * El offsetWidth fuerza un reflow para que el cambio sea instantáneo.
+ */
+function resetEl(el) {
+  el.style.transition = 'none';
+  el.style.transform = '';
+  el.style.zIndex = '';
+  void el.offsetWidth;
+  el.style.transition = '';
+}
+
+/**
+ * Mueve dos celdas vecinas una hacia la posición de la otra (o las deja en su sitio).
+ * Ejemplo: a está a la izquierda de b -> a se desplaza +1 columna, b se desplaza -1.
+ */
+function shiftPair(a, b, animate, ms) {
+  const dx = (b.c - a.c) * stepX();
+  const dy = (b.r - a.r) * stepY();
+  setShift(cellEls[a.r][a.c], dx, dy, animate, ms);
+  setShift(cellEls[b.r][b.c], -dx, -dy, animate, ms);
+}
+
+function resetPair(a, b) {
+  resetEl(cellEls[a.r][a.c]);
+  resetEl(cellEls[b.r][b.c]);
+}
+
+/**
+ * Hace que los dulces "caigan" desde su fila de origen a su posición real.
+ * Paso 1: se colocan en la fila de origen SIN transición.
+ * Paso 2: se activa la transición y se quita el desplazamiento -> caen.
+ */
+function applyFall(moves) {
+  const dy = stepY();
+  for (const m of moves) {
+    setShift(cellEls[m.r][m.c], 0, (m.from - m.r) * dy, false);
+  }
+  void boardEl.offsetWidth; // reflow: fija la posición inicial antes de animar
+  for (const m of moves) {
+    const el = cellEls[m.r][m.c];
+    // Curva con un pequeño rebote al final: se siente como gravedad + "aterrizaje".
+    el.style.transition = `transform ${ANIM.fall}ms cubic-bezier(.3,1.25,.5,1)`;
+    el.style.transform = '';
+  }
+  return wait(ANIM.fall).then(() => moves.forEach(({ r, c }) => resetEl(cellEls[r][c])));
 }
 
 // ---------- HUD y mensajes ----------
@@ -137,7 +207,6 @@ function showOverlay(title, text, buttonLabel, onClick) {
 
 // ---------- Ciclo de nivel ----------
 
-/** Inicia un nivel nuevo: tablero limpio, puntaje a cero, movimientos completos. */
 function startLevel(index) {
   state.levelIndex = index;
   state.config = getLevel(index);
@@ -146,7 +215,7 @@ function startLevel(index) {
   state.selected = null;
   state.busy = false;
 
-  // createBoard garantiza ausencia de matches; reshuffle garantiza que haya jugadas.
+  // createBoard evita matches iniciales; reshuffle garantiza que haya jugadas.
   let board = createBoard({ rows: ROWS, cols: COLS, types: state.config.types, rng });
   if (!hasPossibleMove(board)) board = reshuffle(board, rng, state.config.types);
   state.board = board;
@@ -156,11 +225,9 @@ function startLevel(index) {
   updateHud();
 }
 
-/** Evalúa victoria o derrota tras cada jugada completa. */
 function checkEndOfLevel() {
   if (state.score >= state.config.target) {
     const nextIndex = state.levelIndex + 1;
-    // Desbloqueamos el siguiente nivel y guardamos el progreso.
     storage.set(STORAGE_KEYS.maxLevel, Math.max(storage.get(STORAGE_KEYS.maxLevel, 0), nextIndex));
     showOverlay(
       '¡Nivel completado! 🎉',
@@ -178,55 +245,66 @@ function checkEndOfLevel() {
   }
 }
 
-/** Guarda el mejor puntaje histórico (máximo de una sola partida). */
 function saveBestScore() {
-  const best = storage.get(STORAGE_KEYS.best, 0);
-  if (state.score > best) storage.set(STORAGE_KEYS.best, state.score);
+  if (state.score > storage.get(STORAGE_KEYS.best, 0)) {
+    storage.set(STORAGE_KEYS.best, state.score);
+  }
 }
 
-// ---------- Lógica de jugada (orquesta board.js + animaciones) ----------
+// ---------- Jugada (validar -> animar -> resolver cascadas) ----------
 
 /**
- * Intenta un intercambio entre dos celdas adyacentes.
- * Flujo: validar -> animar -> resolver cascadas paso a paso -> comprobar fin.
+ * Intercambia dos celdas vecinas.
+ * @param {boolean} alreadySlid - true si el arrastre ya dejó las piezas en la posición
+ *   final (así no se anima dos veces).
  */
-async function attemptSwap(a, b) {
+async function attemptSwap(a, b, alreadySlid = false) {
   state.busy = true;
   state.selected = null;
   paintSelection();
 
-  // Movimiento inválido: mostramos el intercambio, lo "rebotamos" y revertimos.
+  // 1) La pieza se desliza hasta el vecino: el usuario ve el movimiento.
+  if (!alreadySlid) {
+    shiftPair(a, b, true);
+    await wait(ANIM.swap);
+  }
+
+  // 2) Movimiento inválido: las piezas regresan con un rebote (no se intercambian).
   if (!isValidSwap(state.board, a, b)) {
-    paint(swapCells(state.board, a, b));
-    await flash([a, b], 'shake', ANIM.shake);
-    paint(state.board);
+    // Ambas piezas vuelven a cero con transición (el rebote de regreso).
+    setShift(cellEls[a.r][a.c], 0, 0, true);
+    setShift(cellEls[b.r][b.c], 0, 0, true);
+    await wait(ANIM.swap);
+    resetPair(a, b);
     state.busy = false;
     return;
   }
 
-  // Movimiento válido: se gasta un turno.
+  // 3) Movimiento válido: se gasta un turno. Las piezas ya están en su posición final
+  //    visual, así que quitamos el desplazamiento y pintamos el tablero intercambiado.
   state.movesLeft -= 1;
-  let swapped = swapCells(state.board, a, b);
+  const swapped = swapCells(state.board, a, b);
+  resetPair(a, b);
   paint(swapped);
-  await wait(ANIM.swap);
 
-  // resolveBoard calcula TODAS las cascadas y devuelve cada paso para animarlo.
-  const { board: finalBoard, steps } = resolveBoard(swapped, {
-    rng,
-    types: state.config.types,
-  });
+  // 4) Cascadas: cada paso elimina, cae y rellena. Se anima paso a paso.
+  const { board: finalBoard, steps } = resolveBoard(swapped, { rng, types: state.config.types });
+  let previous = swapped;
 
   for (let i = 0; i < steps.length; i++) {
     const { cleared, board } = steps[i];
-    // Cascada i (0-based) multiplica los puntos: combos valen más.
-    state.score += cleared.length * POINTS_PER_CANDY * (i + 1);
+    state.score += cleared.length * POINTS_PER_CANDY * (i + 1); // cascada i: multiplicador i+1
     updateHud();
-    await flash(cleared, 'pop', ANIM.pop);
-    paint(board);
+
+    await flash(cleared, 'pop', ANIM.pop);   // 1. desaparecen las eliminadas
+    const moves = fallSources(previous, cleared);
+    paint(board);                              // 2. aparecen las nuevas en su fila final
+    await applyFall(moves);                    // 3. caen a su sitio
+    previous = board;
   }
   state.board = finalBoard;
 
-  // Tablero sin jugadas posibles: reordenamos para no bloquear al jugador.
+  // Sin jugadas posibles: se reordena para no bloquear al jugador.
   if (!hasPossibleMove(state.board)) {
     showToast('Sin jugadas: reorganizando el tablero');
     state.board = reshuffle(state.board, rng, state.config.types);
@@ -239,16 +317,13 @@ async function attemptSwap(a, b) {
   state.busy = false;
 }
 
-/**
- * Gestión de la selección por toque: primer toque selecciona, segundo toque
- * en una celda vecina intenta el intercambio, cualquier otra cosa cambia la selección.
- */
+/** Toque: el primero selecciona, el segundo (si es vecino) intenta el intercambio. */
 function handleTap(cell) {
   if (!state.selected) {
     state.selected = cell;
   } else if (state.selected.r === cell.r && state.selected.c === cell.c) {
     state.selected = null; // doble toque: deseleccionar
-  } else if (isAdjacentCell(state.selected, cell)) {
+  } else if (Math.abs(state.selected.r - cell.r) + Math.abs(state.selected.c - cell.c) === 1) {
     attemptSwap(state.selected, cell);
     return;
   } else {
@@ -257,77 +332,14 @@ function handleTap(cell) {
   paintSelection();
 }
 
-const isAdjacentCell = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
-
-// ---------- Entrada: arrastre con la pieza siguiendo al puntero ----------
-// Al arrastrar, la pieza sigue al dedo o al ratón (transform, sin transición) y el
-// vecino se desplaza en sentido contrario. Al soltar:
-//   - si el intercambio es válido, se completa con animación y luego se resuelve;
-//   - si no, ambas piezas vuelven a su sitio.
-// Un puntero que no superó DRAG_START_PX se trata como toque (selección).
+// ---------- Arrastre: la pieza sigue al puntero ----------
+// Mientras arrastras: la pieza sigue el puntero y el vecino se mueve al lado contrario.
+// Al soltar: si pasó la mitad y el intercambio es válido, se completa; si no, vuelve.
 
 let drag = null; // { r, c, x, y, axis, offset, target, shown }
 
-/** Eje 'x' (horizontal) o 'y' (vertical) -> distancia en px entre dos celdas vecinas. */
-function stepFor(axis) {
-  return axis === 'x'
-    ? cellEls[0][1].offsetLeft - cellEls[0][0].offsetLeft
-    : cellEls[1][0].offsetTop - cellEls[0][0].offsetTop;
-}
-
-/**
- * Desplaza una celda en su eje.
- * animate=false -> sigue al puntero al instante (transición desactivada).
- * animate=true  -> se desplaza con transición corta (para completar o devolver).
- */
-function moveEl(el, axis, px, animate) {
-  el.style.transition = animate ? `transform ${ANIM.swap}ms ease-out` : 'none';
-  el.style.zIndex = '2'; // la pieza en movimiento se dibuja encima de sus vecinas
-  el.style.transform = axis === 'x' ? `translateX(${px}px)` : `translateY(${px}px)`;
-}
-
-/**
- * Quita el desplazamiento SIN que el navegador anime el regreso.
- * Sin desactivar la transición primero, el CSS animaría la celda de vuelta a su sitio.
- * El offsetWidth fuerza un reflow para que el cambio sea instantáneo.
- */
-function resetEl(el) {
-  el.style.transition = 'none';
-  el.style.transform = '';
-  el.style.zIndex = '';
-  void el.offsetWidth;
-  el.style.transition = '';
-}
-
-/** Devuelve ambas piezas a su posición original con animación. */
-async function snapBack(d) {
-  state.busy = true;
-  const els = [cellEls[d.r][d.c]];
-  if (d.target) els.push(cellEls[d.target.r][d.target.c]);
-  els.forEach((el) => moveEl(el, d.axis, 0, true));
-  await wait(ANIM.swap);
-  els.forEach(resetEl);
-  state.busy = false;
-}
-
-/** Completa un intercambio que el usuario arrastró hasta el vecino. */
-async function finishDrag(d) {
-  state.busy = true;
-  const from = { r: d.r, c: d.c };
-  const el = cellEls[d.r][d.c];
-  const tEl = cellEls[d.target.r][d.target.c];
-  const step = stepFor(d.axis);
-  const dir = Math.sign(d.offset);
-
-  // Anima hasta la posición final, limpia el arrastre y deja que attemptSwap
-  // (que valida y resuelve las cascadas) pinte el resultado en el mismo frame.
-  moveEl(el, d.axis, dir * step, true);
-  moveEl(tEl, d.axis, -dir * step, true);
-  await wait(ANIM.swap);
-  resetEl(el);
-  resetEl(tEl);
-  await attemptSwap(from, d.target);
-}
+/** Convierte un desplazamiento a lo largo del eje en (dx, dy). */
+const shiftOf = (axis, px) => (axis === 'x' ? { dx: px, dy: 0 } : { dx: 0, dy: px });
 
 boardEl.addEventListener('pointerdown', (event) => {
   const el = event.target.closest('.cell');
@@ -344,7 +356,7 @@ window.addEventListener('pointermove', (event) => {
   const dx = event.clientX - drag.x;
   const dy = event.clientY - drag.y;
 
-  // Hasta superar el umbral no hay arrastre: sigue siendo un toque.
+  // Antes del umbral no hay arrastre: todavía es un toque.
   if (!drag.axis) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < DRAG_START_PX) return;
     drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
@@ -357,20 +369,22 @@ window.addEventListener('pointermove', (event) => {
     : { r: drag.r + dir, c: drag.c };
   const target = dir !== 0 && inBounds(to) ? to : null;
 
-  // Si el vecino cambió (el dedo se devolvió al otro lado), devolvemos el anterior.
+  // Si el vecino cambió, se devuelve el anterior a su sitio.
   if (drag.shown && (!target || drag.shown.r !== target.r || drag.shown.c !== target.c)) {
     resetEl(cellEls[drag.shown.r][drag.shown.c]);
     drag.shown = null;
   }
 
-  // Nunca se arrastra más de una celda, y solo si hay vecino dentro del tablero.
-  const step = target ? stepFor(drag.axis) : 0;
+  // Nunca más de una celda, y solo hacia un vecino existente.
+  const limit = target ? (drag.axis === 'x' ? stepX() : stepY()) : 0;
   drag.target = target;
-  drag.offset = Math.max(-step, Math.min(step, raw));
+  drag.offset = Math.max(-limit, Math.min(limit, raw));
 
-  moveEl(cellEls[drag.r][drag.c], drag.axis, drag.offset, false);
+  const mine = shiftOf(drag.axis, drag.offset);
+  setShift(cellEls[drag.r][drag.c], mine.dx, mine.dy, false);
   if (target) {
-    moveEl(cellEls[target.r][target.c], drag.axis, -drag.offset, false);
+    const theirs = shiftOf(drag.axis, -drag.offset);
+    setShift(cellEls[target.r][target.c], theirs.dx, theirs.dy, false);
     drag.shown = target;
   }
 });
@@ -381,16 +395,21 @@ window.addEventListener('pointerup', () => {
   drag = null;
   if (state.busy) return;
 
-  // Sin arrastre: fue un toque, se maneja la selección como antes.
+  // Sin movimiento: fue un toque.
   if (!d.axis) {
     handleTap({ r: d.r, c: d.c });
     return;
   }
 
-  // Se completa si la pieza superó la mitad del camino y el intercambio es válido.
-  const past = d.target && Math.abs(d.offset) >= stepFor(d.axis) / 2;
-  if (past && isValidSwap(state.board, { r: d.r, c: d.c }, d.target)) {
-    finishDrag(d);
+  const from = { r: d.r, c: d.c };
+  const step = d.axis === 'x' ? stepX() : stepY();
+  const passedHalf = d.target && Math.abs(d.offset) >= step / 2;
+
+  if (passedHalf && isValidSwap(state.board, from, d.target)) {
+    // Completa el deslizamiento y luego ejecuta el intercambio (sin animar de nuevo).
+    state.busy = true;
+    shiftPair(from, d.target, true);
+    wait(ANIM.swap).then(() => attemptSwap(from, d.target, true));
   } else {
     snapBack(d);
   }
@@ -401,6 +420,18 @@ window.addEventListener('pointercancel', () => {
   drag = null;
 });
 
+/** Devuelve las piezas arrastradas a su posición original con transición. */
+async function snapBack(d) {
+  state.busy = true;
+  const a = cellEls[d.r][d.c];
+  setShift(a, 0, 0, true);
+  if (d.shown) setShift(cellEls[d.shown.r][d.shown.c], 0, 0, true);
+  await wait(ANIM.swap);
+  resetEl(a);
+  if (d.shown) resetEl(cellEls[d.shown.r][d.shown.c]);
+  state.busy = false;
+}
+
 // ---------- Arranque ----------
 
 buildGrid();
@@ -409,5 +440,4 @@ $('#restart').addEventListener('click', () => {
   if (!state.busy) startLevel(state.levelIndex);
 });
 
-// Continuamos en el nivel más alto desbloqueado.
 startLevel(storage.get(STORAGE_KEYS.maxLevel, 0));

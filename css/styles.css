@@ -80,6 +80,7 @@ body {
   padding: var(--cell-size-gap);
   background: var(--panel);
   border-radius: 20px;
+  overflow: hidden;            /* los dulces nuevos entran desde arriba: se recortan dentro del tablero */
   touch-action: none;          /* evita que el navegador haga scroll mientras arrastras */
   user-select: none;
   -webkit-user-select: none;
