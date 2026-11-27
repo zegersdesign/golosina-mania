@@ -1,0 +1,10 @@
+{
+  "name": "golosina-mania",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Match-3 tipo Candy Crush en JavaScript puro, publicado en GitHub Pages",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/board.test.js"
+  }
+}
