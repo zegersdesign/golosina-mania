@@ -17,8 +17,8 @@ export const ANIM = {
   toast: 1800,  // tiempo de visibilidad de los mensajes flotantes
 };
 
-/** Distancia mínima (px) del puntero para contar un arrastre como swipe. */
-export const SWIPE_MIN_PX = 18;
+/** Distancia mínima (px) para considerar que el usuario está arrastrando (no tocando). */
+export const DRAG_START_PX = 6;
 
 /** Claves de localStorage (prefijo para no chocar con otras apps en el mismo dominio). */
 export const STORAGE_KEYS = {
